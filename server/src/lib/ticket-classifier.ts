@@ -1,4 +1,4 @@
-import { generateText, Output } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { TicketCategory } from "../generated/prisma/enums.ts";
 import { aiModel, isAiConfigured } from "./ai.ts";
 import { prisma } from "./prisma.ts";
@@ -17,9 +17,12 @@ const MAX_BODY_CHARS = 8_000;
 
 // Picks a category for the email. Throws if the model call fails or returns
 // something that isn't a category.
-export async function classifyTicket(ticket: { subject: string; body: string }): Promise<TicketCategory> {
+export async function classifyTicket(
+  ticket: { subject: string; body: string },
+  model: LanguageModel = aiModel(),
+): Promise<TicketCategory> {
   const { output } = await generateText({
-    model: aiModel(),
+    model,
     instructions,
     output: Output.choice({ options: categories }),
     prompt: [`<email>`, `Subject: ${ticket.subject}`, ``, ticket.body.slice(0, MAX_BODY_CHARS), `</email>`].join("\n"),
@@ -41,6 +44,8 @@ export type ClassifyTicketJob = { ticketId: number };
  */
 export async function runClassifyTicketJob({ ticketId }: ClassifyTicketJob): Promise<void> {
   if (!isAiConfigured()) return;
+  // Taken with the check above, so the job uses one model throughout.
+  const model = aiModel();
 
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId },
@@ -49,7 +54,7 @@ export async function runClassifyTicketJob({ ticketId }: ClassifyTicketJob): Pro
   if (!ticket || ticket.category !== null) return;
 
   try {
-    const category = await classifyTicket(ticket);
+    const category = await classifyTicket(ticket, model);
     await prisma.ticket.updateMany({ where: { id: ticketId, category: null }, data: { category } });
   } catch (error) {
     console.error(`Classifying ticket #${ticketId} failed:`, error);

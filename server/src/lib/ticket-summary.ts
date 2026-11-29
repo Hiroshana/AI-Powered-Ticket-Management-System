@@ -26,7 +26,7 @@ export type SummarizeTicketInput = {
   category: string | null;
   createdAt: Date;
   assignee: { name: string } | null;
-  replies: { body: string; createdAt: Date; author: { name: string } | null }[];
+  replies: { body: string; createdAt: Date; fromAi: boolean; author: { name: string } | null }[];
 };
 
 // Returns the summary text. Throws if the model call fails.
@@ -56,7 +56,7 @@ export async function summarizeTicket(ticket: SummarizeTicketInput): Promise<str
         ? [`(no replies yet)`]
         : replies.map((reply) =>
             [
-              `<reply author="${reply.author?.name ?? "Deleted user"}" sent="${reply.createdAt.toISOString()}">`,
+              `<reply author="${reply.fromAi ? "AI assistant" : (reply.author?.name ?? "Deleted user")}" sent="${reply.createdAt.toISOString()}">`,
               reply.body.slice(0, MAX_REPLY_CHARS),
               `</reply>`,
             ].join("\n"),

@@ -15,6 +15,7 @@ const ticket: TicketDetail = {
   fromName: 'Sam Student',
   fromEmail: 'sam@example.com',
   status: 'OPEN',
+  resolvedByAi: false,
   category: 'REFUND_REQUEST',
   createdAt: '2026-11-20T15:30:00.000Z',
   updatedAt: '2026-11-20T15:30:00.000Z',
@@ -38,8 +39,9 @@ const replies: TicketReply[] = [
     body: 'Thanks, looking into it.\n<i>Alan</i>',
     createdAt: '2026-11-21T09:00:00.000Z',
     author: { id: 'u2', name: 'Alan Agent' },
+    fromAi: false,
   },
-  { id: 2, body: 'Refund issued.', createdAt: '2026-11-22T09:00:00.000Z', author: null },
+  { id: 2, body: 'Refund issued.', createdAt: '2026-11-22T09:00:00.000Z', author: null, fromAi: false },
 ]
 
 const getSpy = spyOn(api, 'get')
@@ -373,6 +375,7 @@ describe('TicketDetailPage', () => {
         body: 'We will get back to you.',
         createdAt: '2026-11-23T09:00:00.000Z',
         author: { id: 'u2', name: 'Alan Agent' },
+        fromAi: false,
       }
       postSpy.mockReturnValue(ok(created))
       const user = userEvent.setup()
@@ -502,5 +505,61 @@ describe('TicketDetailPage', () => {
       expect(await screen.findByText('AI polishing is not configured')).toBeInTheDocument()
       expect(textbox).toHaveValue('Hello')
     })
+  })
+})
+
+describe('TicketDetailPage AI auto-resolution', () => {
+  test('marks an AI-resolved ticket and shows the AI reply as "AI assistant"', async () => {
+    const aiReply: TicketReply = {
+      id: 5,
+      body: 'Hi Sam, refunds take 5-10 business days.',
+      createdAt: '2026-11-21T09:00:00.000Z',
+      author: null,
+      fromAi: true,
+    }
+    getSpy.mockImplementation(
+      respond(
+        () => ok({ ...ticket, status: 'RESOLVED', resolvedByAi: true }),
+        () => ok({ replies: [aiReply] }),
+      ),
+    )
+
+    renderPage()
+    await screen.findByRole('heading', { name: '#42 Refund for course' })
+    expect(screen.getByText('Resolved by AI')).toBeInTheDocument()
+
+    const list = await screen.findByRole('list', { name: 'Replies' })
+    expect(within(list).getByText('AI assistant')).toBeInTheDocument()
+    expect(within(list).queryByText('Deleted user')).not.toBeInTheDocument()
+  })
+
+  test('an agent-resolved ticket has no AI badge', async () => {
+    getSpy.mockImplementation(respond(() => ok({ ...ticket, status: 'RESOLVED' })))
+    renderPage()
+    await screen.findByRole('heading', { name: '#42 Refund for course' })
+    expect(screen.queryByText('Resolved by AI')).not.toBeInTheDocument()
+  })
+
+  test('agents can only pick Open, Resolved or Closed', async () => {
+    getSpy.mockImplementation(respond(() => ok(ticket)))
+    renderPage()
+    const select = await screen.findByRole('combobox', { name: 'Status' })
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Open', 'Resolved', 'Closed'])
+  })
+
+  test('a Processing ticket shows its status as a disabled option and can be taken by setting Open', async () => {
+    getSpy.mockImplementation(respond(() => ok({ ...ticket, status: 'PROCESSING' })))
+    patchSpy.mockReturnValue(ok({ ...ticket, status: 'OPEN' }))
+    const user = userEvent.setup()
+
+    renderPage()
+    const select = await screen.findByRole('combobox', { name: 'Status' })
+    expect(select).toHaveDisplayValue('Processing')
+    const options = within(select).getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['Processing', 'Open', 'Resolved', 'Closed'])
+    expect(options[0]).toBeDisabled()
+
+    await user.selectOptions(select, 'OPEN')
+    expect(patchSpy).toHaveBeenCalledWith('/tickets/42', { status: 'OPEN' })
   })
 })

@@ -3,6 +3,7 @@ import express, { Router } from "express";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { HttpError } from "../middleware/error.ts";
+import { enqueueAutoResolve, isAutoResolveEnabled } from "../lib/ticket-auto-resolve.ts";
 import { enqueueTicketClassification } from "../lib/ticket-classifier.ts";
 import { createTicketFromEmail } from "../lib/tickets.ts";
 
@@ -47,10 +48,16 @@ inboundEmailRouter.post("/", requireInboundSecret, express.json({ limit: "1mb" }
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
   }
-  const { ticket, created } = await createTicketFromEmail(parsed.data);
+  // With AI auto-resolution on, a new ticket starts NEW and a job tries to
+  // answer it from the knowledge base (lib/ticket-auto-resolve.ts); otherwise OPEN.
+  const autoResolve = await isAutoResolveEnabled();
+  const { ticket, created } = await createTicketFromEmail(parsed.data, autoResolve ? "NEW" : "OPEN");
   res.status(created ? 201 : 200).json({ ticket });
-  // A pg-boss worker classifies the ticket later (lib/ticket-classifier.ts), so
-  // the provider gets its response without waiting for the model. Not awaited;
+  // pg-boss workers classify and try to resolve the ticket later, so the
+  // provider gets its response without waiting for the model. Not awaited;
   // failures are logged. Retries of the same email aren't queued again.
-  if (created) void enqueueTicketClassification(ticket.id);
+  if (created) {
+    void enqueueTicketClassification(ticket.id);
+    if (autoResolve) void enqueueAutoResolve(ticket.id);
+  }
 });

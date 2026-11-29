@@ -21,6 +21,7 @@ const ticketListFields = {
   fromName: true,
   fromEmail: true,
   status: true,
+  resolvedByAi: true,
   category: true,
   createdAt: true,
   assignee: { select: { id: true, name: true } },
@@ -71,10 +72,12 @@ const listQuerySchema = z.object({
     .trim()
     .max(200, "Search must be at most 200 characters")
     .optional(),
-  status: z.enum(TicketStatus, "Status must be OPEN, RESOLVED or CLOSED").optional(),
+  status: z.enum(TicketStatus, "Status must be NEW, PROCESSING, OPEN, RESOLVED or CLOSED").optional(),
   category: z
     .enum(TicketCategory, "Category must be GENERAL_QUESTION, TECHNICAL_QUESTION or REFUND_REQUEST")
     .optional(),
+  // AI-resolved tickets are left out unless ai=show.
+  ai: z.enum(["show"], "ai must be show").optional(),
   page: z.coerce.number("Page must be a positive integer").int("Page must be a positive integer").min(1, "Page must be a positive integer").default(1),
   pageSize: z.coerce
     .number("Page size must be between 1 and 100")
@@ -91,8 +94,15 @@ ticketsRouter.get("/", async (req, res) => {
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
   }
-  const { q, status, category, page, pageSize, sort, order } = parsed.data;
-  const where: Prisma.TicketWhereInput = { status, category, ...searchWhere(q) };
+  const { q, status, category, ai, page, pageSize, sort, order } = parsed.data;
+  const where: Prisma.TicketWhereInput = {
+    // Tickets still in the AI's hands (NEW / PROCESSING) only show up when
+    // asked for by status; AI-resolved ones only with ai=show.
+    status: status ?? { notIn: [TicketStatus.NEW, TicketStatus.PROCESSING] },
+    ...(ai === "show" ? {} : { resolvedByAi: false }),
+    category,
+    ...searchWhere(q),
+  };
 
   const [tickets, total] = await prisma.$transaction([
     prisma.ticket.findMany({
@@ -164,7 +174,10 @@ const updateTicketSchema = z
       .max(100)
       .nullable()
       .optional(),
-    status: z.enum(TicketStatus, "Status must be OPEN, RESOLVED or CLOSED").optional(),
+    // NEW and PROCESSING belong to AI auto-resolution; agents can't set them.
+    status: z
+      .enum([TicketStatus.OPEN, TicketStatus.RESOLVED, TicketStatus.CLOSED], "Status must be OPEN, RESOLVED or CLOSED")
+      .optional(),
     category: z
       .enum(TicketCategory, "Category must be GENERAL_QUESTION, TECHNICAL_QUESTION, REFUND_REQUEST or null")
       .nullable()
@@ -208,6 +221,8 @@ const replyFields = {
   body: true,
   createdAt: true,
   author: { select: { id: true, name: true } },
+  // Written by AI auto-resolution (author is then null).
+  fromAi: true,
 } as const;
 
 // Oldest first, so the thread reads top to bottom.
@@ -308,7 +323,7 @@ ticketsRouter.post("/:id/summary", async (req, res) => {
       createdAt: true,
       assignee: { select: { name: true } },
       replies: {
-        select: { body: true, createdAt: true, author: { select: { name: true } } },
+        select: { body: true, createdAt: true, fromAi: true, author: { select: { name: true } } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       },
     },

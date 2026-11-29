@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react'
-import { AlertCircleIcon, ArrowLeftIcon } from 'lucide-react'
+import { AlertCircleIcon, ArrowLeftIcon, SparklesIcon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { Link, useLocation, useParams } from 'react-router'
 import { api } from '@/lib/api'
 import {
+  agentTicketStatuses,
+  isAgentTicketStatus,
   isTicketCategory,
-  isTicketStatus,
   listSearchFrom,
   ticketCategoryLabels,
   ticketStatusLabels,
   type TicketDetail,
+  type TicketStatus,
 } from '@/lib/tickets'
 import TicketAssigneeSelect from '@/components/TicketAssigneeSelect'
 import TicketFieldSelect, { type SelectOption } from '@/components/TicketFieldSelect'
@@ -22,10 +24,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
-const statusOptions: SelectOption[] = Object.entries(ticketStatusLabels).map(([value, label]) => ({
-  value,
-  label,
-}))
+// Agents can set Open, Resolved or Closed. A ticket still New or Processing
+// (in the AI's hands) shows that status as a disabled option.
+function statusOptions(current: TicketStatus): SelectOption[] {
+  const options: SelectOption[] = agentTicketStatuses.map((value) => ({ value, label: ticketStatusLabels[value] }))
+  return isAgentTicketStatus(current)
+    ? options
+    : [{ value: current, label: ticketStatusLabels[current], disabled: true }, ...options]
+}
 const categoryOptions: SelectOption[] = [
   { value: '', label: 'Uncategorized' },
   ...Object.entries(ticketCategoryLabels).map(([value, label]) => ({ value, label })),
@@ -130,6 +136,12 @@ export default function TicketDetailPage() {
             <Badge variant={ticket.status === 'OPEN' ? 'default' : 'secondary'}>
               {ticketStatusLabels[ticket.status]}
             </Badge>
+            {ticket.resolvedByAi && (
+              <Badge variant="outline">
+                <SparklesIcon data-icon="inline-start" />
+                Resolved by AI
+              </Badge>
+            )}
           </div>
 
           {/* Two columns on large screens: the email on the left, the editable
@@ -177,8 +189,8 @@ export default function TicketDetailPage() {
                     id="ticket-status"
                     label="Status"
                     value={ticket.status}
-                    options={statusOptions}
-                    toUpdate={(value) => (isTicketStatus(value) ? { status: value } : {})}
+                    options={statusOptions(ticket.status)}
+                    toUpdate={(value) => (isAgentTicketStatus(value) ? { status: value } : {})}
                   />
                   <TicketFieldSelect
                     ticketId={ticket.id}

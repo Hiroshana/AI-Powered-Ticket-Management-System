@@ -1,7 +1,11 @@
 // Mirrors the TicketStatus / TicketCategory enums in server/prisma/schema.prisma
 // and the GET /api/tickets response. Keep them in sync.
 
+// NEW and PROCESSING belong to AI auto-resolution: a ticket is NEW on arrival,
+// PROCESSING while the AI tries to answer it, then RESOLVED or OPEN.
 export const ticketStatusLabels = {
+  NEW: 'New',
+  PROCESSING: 'Processing',
   OPEN: 'Open',
   RESOLVED: 'Resolved',
   CLOSED: 'Closed',
@@ -18,6 +22,12 @@ export type TicketCategory = keyof typeof ticketCategoryLabels
 
 export const isTicketStatus = (value: unknown): value is TicketStatus =>
   typeof value === 'string' && Object.hasOwn(ticketStatusLabels, value)
+
+// The statuses agents can set (PATCH /api/tickets/:id rejects NEW and PROCESSING).
+export const agentTicketStatuses = ['OPEN', 'RESOLVED', 'CLOSED'] as const satisfies readonly TicketStatus[]
+export type AgentTicketStatus = (typeof agentTicketStatuses)[number]
+export const isAgentTicketStatus = (value: unknown): value is AgentTicketStatus =>
+  (agentTicketStatuses as readonly unknown[]).includes(value)
 
 export const isTicketCategory = (value: unknown): value is TicketCategory =>
   typeof value === 'string' && Object.hasOwn(ticketCategoryLabels, value)
@@ -57,6 +67,9 @@ export type TicketListItem = {
   fromName: string
   fromEmail: string
   status: TicketStatus
+  // Answered and resolved by AI auto-resolution. The list leaves these out
+  // unless asked for with `ai=show`.
+  resolvedByAi: boolean
   category: TicketCategory | null
   createdAt: string
   assignee: { id: string; name: string } | null
@@ -94,16 +107,17 @@ export type AssigneesResponse = { users: Assignee[] }
 // `assigneeId: null` unassigns; `category: null` clears the category.
 export type TicketUpdate = Partial<{
   assigneeId: string | null
-  status: TicketStatus
+  status: AgentTicketStatus
   category: TicketCategory | null
 }>
 
 // GET /api/tickets/:id/replies (oldest first) and POST's 201 body. `author` is
-// null if the user row was removed.
+// null for an AI reply (`fromAi`) or if the user row was removed.
 export type TicketReply = {
   id: number
   body: string
   createdAt: string
   author: { id: string; name: string } | null
+  fromAi: boolean
 }
 export type TicketRepliesResponse = { replies: TicketReply[] }

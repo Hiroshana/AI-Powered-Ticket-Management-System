@@ -14,6 +14,7 @@ const created: TicketReply = {
   body: 'Thanks',
   createdAt: '2026-11-23T09:00:00.000Z',
   author: { id: 'u2', name: 'Alan Agent' },
+  fromAi: false,
 }
 
 const getSpy = spyOn(api, 'get')

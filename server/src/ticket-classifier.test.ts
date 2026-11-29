@@ -4,6 +4,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { createApp } from "./app.ts";
 import { startJobs, stopJobs } from "./jobs.ts";
 import { setAiModel } from "./lib/ai.ts";
+import { setKnowledgeBase } from "./lib/knowledge-base.ts";
 import { prisma } from "./lib/prisma.ts";
 import { boss } from "./lib/queue.ts";
 import {
@@ -40,6 +41,9 @@ const jobFinished = (ticketId: number) => spy().waitForJob((data) => data.ticket
 
 beforeAll(async () => {
   process.env.INBOUND_EMAIL_SECRET = secret;
+  // No knowledge base, so auto-resolution stays off and only classification
+  // calls the mock model (see ticket-auto-resolve.test.ts).
+  setKnowledgeBase(null);
   // A real pg-boss worker against the test database.
   await startJobs();
   server = createApp().listen(0);
@@ -54,6 +58,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  setKnowledgeBase(undefined);
   server.close();
   await stopJobs();
   process.env.INBOUND_EMAIL_SECRET = originalSecret;

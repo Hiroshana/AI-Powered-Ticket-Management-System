@@ -84,7 +84,12 @@ model Verification {
   @@map("verification")
 }
 
+// NEW and PROCESSING are only used by AI auto-resolution: an inbound ticket
+// starts NEW, is PROCESSING while the AI tries to answer it from the knowledge
+// base, then becomes RESOLVED (answered by AI) or OPEN (left to agents).
 enum TicketStatus {
+  NEW
+  PROCESSING
   OPEN
   RESOLVED
   CLOSED
@@ -103,6 +108,8 @@ model Ticket {
   fromEmail  String
   fromName   String
   status     TicketStatus    @default(OPEN)
+  // True when AI auto-resolution answered and resolved the ticket.
+  resolvedByAi Boolean       @default(false)
   // Optional with no default: set later (e.g. by AI classification).
   category   TicketCategory?
   // RFC 5322 Message-ID of the inbound email; dedupes webhook retries.
@@ -118,7 +125,7 @@ model Ticket {
   @@map("ticket")
 }
 
-// An agent's (or admin's) reply on a ticket, shown in the thread on the detail
+// An agent's (or admin's) reply on a ticket, or the AI's auto-resolution reply, shown in the thread on the detail
 // page. Replies are deleted with their ticket. Users are only soft-deleted, so
 // the author normally stays; SetNull keeps the reply if a user row is removed.
 model TicketReply {
@@ -128,6 +135,8 @@ model TicketReply {
   body      String
   authorId  String?
   author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  // Written by AI auto-resolution (authorId is then null).
+  fromAi    Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([ticketId, createdAt])

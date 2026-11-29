@@ -34,7 +34,14 @@ function ReplyItem({ reply }: { reply: TicketReply }) {
   return (
     <li className="space-y-1 py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-        <span className="font-medium">{reply.author?.name ?? 'Deleted user'}</span>
+        {reply.fromAi ? (
+          <span className="inline-flex items-center gap-1 font-medium">
+            <SparklesIcon aria-hidden="true" className="size-3.5" />
+            AI assistant
+          </span>
+        ) : (
+          <span className="font-medium">{reply.author?.name ?? 'Deleted user'}</span>
+        )}
         <time dateTime={reply.createdAt} className="text-xs text-muted-foreground">
           {dateFormat.format(new Date(reply.createdAt))}
         </time>

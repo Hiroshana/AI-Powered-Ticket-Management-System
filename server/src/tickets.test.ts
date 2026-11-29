@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Server } from "node:http";
 import { createApp } from "./app.ts";
 import { prisma } from "./lib/prisma.ts";
@@ -150,7 +150,7 @@ test("returns only list fields, with the assignee as { id, name } or null", asyn
   expect(body).toMatchObject({ sort: "createdAt", order: "desc" });
   const [newest, tieB] = body.tickets;
   expect(Object.keys(newest!).sort()).toEqual(
-    ["assignee", "category", "createdAt", "fromEmail", "fromName", "id", "status", "subject"].sort(),
+    ["assignee", "category", "createdAt", "fromEmail", "fromName", "id", "resolvedByAi", "status", "subject"].sort(),
   );
   expect(newest!.assignee).toEqual({ id: agentId, name: agent.name });
   expect(tieB!.assignee).toBeNull();
@@ -236,8 +236,9 @@ test.each([
   ["?sort=body", "Sort must be one of id, subject, fromName, status, category, assignee, createdAt"],
   ["?sort=", "Sort must be one of id, subject, fromName, status, category, assignee, createdAt"],
   ["?order=up", "Order must be asc or desc"],
-  ["?status=PENDING", "Status must be OPEN, RESOLVED or CLOSED"],
-  ["?status=", "Status must be OPEN, RESOLVED or CLOSED"],
+  ["?status=PENDING", "Status must be NEW, PROCESSING, OPEN, RESOLVED or CLOSED"],
+  ["?status=", "Status must be NEW, PROCESSING, OPEN, RESOLVED or CLOSED"],
+  ["?ai=hide", "ai must be show"],
   ["?category=BILLING", "Category must be GENERAL_QUESTION, TECHNICAL_QUESTION or REFUND_REQUEST"],
   ["?page=0", "Page must be a positive integer"],
   ["?page=1.5", "Page must be a positive integer"],
@@ -337,6 +338,7 @@ test("GET /api/tickets/:id returns the full ticket for agents and admins", async
       fromName: "Eve",
       fromEmail: sender,
       status: "OPEN",
+      resolvedByAi: false,
       category: "REFUND_REQUEST",
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
@@ -466,6 +468,8 @@ test.each([
   [{ assigneeId: "" }, "Assignee must be a user id or null"],
   [{ status: "PENDING" }, "Status must be OPEN, RESOLVED or CLOSED"],
   [{ status: null }, "Status must be OPEN, RESOLVED or CLOSED"],
+  [{ status: "NEW" }, "Status must be OPEN, RESOLVED or CLOSED"],
+  [{ status: "PROCESSING" }, "Status must be OPEN, RESOLVED or CLOSED"],
   [{ category: "BILLING" }, "Category must be GENERAL_QUESTION, TECHNICAL_QUESTION, REFUND_REQUEST or null"],
 ])("rejects the body %j", async (body, error) => {
   const ticket = await scratchTicket();
@@ -535,7 +539,7 @@ test("PATCH with a bad id returns 400", async () => {
 
 // GET / POST /api/tickets/:id/replies
 
-type Reply = { id: number; body: string; createdAt: string; author: { id: string; name: string } | null };
+type Reply = { id: number; body: string; createdAt: string; fromAi: boolean; author: { id: string; name: string } | null };
 
 const getReplies = (ticketId: string | number, cookie: string | null = agentCookie) =>
   fetch(`${baseUrl}/api/tickets/${ticketId}/replies`, { headers: cookie ? { Cookie: cookie } : {} });
@@ -567,7 +571,8 @@ test("POST a reply stores it with the signed-in user as author and returns it", 
   expect(res.status).toBe(201);
   const reply = (await res.json()) as Reply;
   expect(reply).toMatchObject({ body: "Thanks, we're on it.", author: { id: agentId, name: agent.name } });
-  expect(Object.keys(reply).sort()).toEqual(["author", "body", "createdAt", "id"]);
+  expect(Object.keys(reply).sort()).toEqual(["author", "body", "createdAt", "fromAi", "id"]);
+  expect(reply.fromAi).toBe(false);
 
   const row = await prisma.ticketReply.findUniqueOrThrow({ where: { id: reply.id } });
   expect(row).toMatchObject({ ticketId: ticket.id, authorId: agentId });
@@ -624,4 +629,64 @@ test("replies with a bad ticket id return 400", async () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Ticket id must be a positive integer" });
   }
+});
+
+describe("tickets in the AI's hands", () => {
+  // Own marker (not ending in `id`), so the seed-based tests above ignore them.
+  const marker = `ai-${id}-x`;
+  let ids: Record<"new" | "processing" | "aiResolved" | "agentResolved", number>;
+
+  beforeAll(async () => {
+    const make = async (name: string, status: "NEW" | "PROCESSING" | "RESOLVED", resolvedByAi = false) =>
+      (
+        await prisma.ticket.create({
+          data: { subject: `${name} ${marker}`, body: "Body", fromEmail: sender, fromName: "Ai", status, resolvedByAi },
+          select: { id: true },
+        })
+      ).id;
+    ids = {
+      new: await make("new", "NEW"),
+      processing: await make("processing", "PROCESSING"),
+      aiResolved: await make("ai-resolved", "RESOLVED", true),
+      agentResolved: await make("agent-resolved", "RESOLVED"),
+    };
+  });
+
+  afterAll(async () => {
+    await prisma.ticket.deleteMany({ where: { subject: { endsWith: marker } } });
+  });
+
+  const listed = async (query: string) =>
+    (await listOk(`?q=${encodeURIComponent(marker)}${query}`)).tickets.map((t) => t.id).sort((a, b) => a - b);
+
+  test("the list hides NEW, PROCESSING and AI-resolved tickets by default", async () => {
+    expect(await listed("")).toEqual([ids.agentResolved]);
+    const body = await listOk(`?q=${encodeURIComponent(marker)}`);
+    expect(body.total).toBe(1);
+  });
+
+  test("ai=show adds AI-resolved tickets, still without NEW or PROCESSING", async () => {
+    expect(await listed("&ai=show")).toEqual([ids.aiResolved, ids.agentResolved].sort((a, b) => a - b));
+    const body = await listOk(`?q=${encodeURIComponent(marker)}&ai=show`);
+    expect(body.tickets.find((t) => t.id === ids.aiResolved)).toMatchObject({ resolvedByAi: true });
+  });
+
+  test("a status filter lists NEW and PROCESSING tickets", async () => {
+    expect(await listed("&status=NEW")).toEqual([ids.new]);
+    expect(await listed("&status=PROCESSING")).toEqual([ids.processing]);
+    // RESOLVED without ai=show means resolved by an agent.
+    expect(await listed("&status=RESOLVED")).toEqual([ids.agentResolved]);
+  });
+
+  test("the detail endpoint still returns hidden tickets, with resolvedByAi", async () => {
+    const res = await getTicket(ids.aiResolved);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "RESOLVED", resolvedByAi: true });
+  });
+
+  test("an agent can take a PROCESSING ticket by setting it OPEN", async () => {
+    const res = await patchTicket(ids.processing, { status: "OPEN" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "OPEN", resolvedByAi: false });
+  });
 });

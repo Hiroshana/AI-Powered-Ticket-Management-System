@@ -15,6 +15,7 @@ const tickets: TicketListItem[] = [
     fromName: 'Sam Student',
     fromEmail: 'sam@example.com',
     status: 'OPEN',
+    resolvedByAi: false,
     category: 'REFUND_REQUEST',
     createdAt: '2026-11-20T15:30:00.000Z',
     assignee: { id: 'u2', name: 'Alan Agent' },
@@ -25,6 +26,7 @@ const tickets: TicketListItem[] = [
     fromName: 'Kim Learner',
     fromEmail: 'kim@example.com',
     status: 'RESOLVED',
+    resolvedByAi: false,
     category: null,
     createdAt: '2026-11-19T09:00:00.000Z',
     assignee: null,
@@ -479,5 +481,60 @@ describe('TicketsPage', () => {
 
     await user.click(link)
     expect(currentUrl()).toBe('/tickets/42')
+  })
+})
+
+describe('TicketsPage AI auto-resolution', () => {
+  test('hides AI-resolved tickets by default and "Show AI-resolved" asks for them', async () => {
+    const user = userEvent.setup()
+    getSpy.mockReturnValue(ok(response({ total: 60, page: 2 })))
+
+    renderPage('/tickets?page=2')
+    await screen.findByRole('table', { name: 'Tickets' })
+    expect(lastParams()).toMatchObject({ ai: undefined })
+    const checkbox = screen.getByRole('checkbox', { name: 'Show AI-resolved' })
+    expect(checkbox).not.toBeChecked()
+
+    await user.click(checkbox)
+    await waitFor(() => expect(lastParams()).toMatchObject({ ai: 'show', page: 1 }))
+    expect(currentUrl()).toBe('/tickets?ai=show')
+    expect(checkbox).toBeChecked()
+
+    await user.click(checkbox)
+    await waitFor(() => expect(lastParams()).toMatchObject({ ai: undefined }))
+    expect(currentUrl()).toBe('/tickets')
+  })
+
+  test('reads ai=show from the URL', async () => {
+    getSpy.mockReturnValue(ok(response()))
+    renderPage('/tickets?ai=show')
+    await screen.findByRole('table', { name: 'Tickets' })
+    expect(lastParams()).toMatchObject({ ai: 'show' })
+    expect(screen.getByRole('checkbox', { name: 'Show AI-resolved' })).toBeChecked()
+  })
+
+  test('marks AI-resolved rows with an AI badge', async () => {
+    getSpy.mockReturnValue(
+      ok(response({ tickets: [{ ...tickets[1]!, resolvedByAi: true }, tickets[0]!], total: 2 })),
+    )
+    renderPage('/tickets?ai=show')
+    const table = await screen.findByRole('table', { name: 'Tickets' })
+    const [, aiRow, agentRow] = within(table).getAllByRole('row')
+    expect(within(aiRow!).getByTitle('Resolved by AI')).toHaveTextContent('AI')
+    expect(within(agentRow!).queryByTitle('Resolved by AI')).not.toBeInTheDocument()
+  })
+
+  test('the status filter offers New and Processing', async () => {
+    getSpy.mockReturnValue(ok(response()))
+    renderPage()
+    await screen.findByRole('table', { name: 'Tickets' })
+    expect(within(screen.getByLabelText('Status')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All statuses',
+      'New',
+      'Processing',
+      'Open',
+      'Resolved',
+      'Closed',
+    ])
   })
 })

@@ -24,3 +24,11 @@ export function startQueue() {
   started ??= boss.start();
   return started;
 }
+
+// Waits (up to 30 s) for running jobs to finish, then closes pg-boss's pool.
+// A later startQueue() starts it again (tests start and stop it per file).
+export async function stopQueue() {
+  if (!started) return;
+  started = undefined;
+  await boss.stop({ graceful: true, timeout: 30_000 });
+}

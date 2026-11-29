@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
-import { AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, SearchIcon } from 'lucide-react'
+import { AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, SearchIcon, SparklesIcon } from 'lucide-react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   createColumnHelper,
@@ -30,6 +30,7 @@ import {
 } from '@/lib/tickets'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -99,9 +100,18 @@ const columns = columnHelper.columns([
   columnHelper.accessor('status', {
     header: 'Status',
     cell: (info) => (
-      <Badge variant={info.getValue() === 'OPEN' ? 'default' : 'secondary'}>
-        {ticketStatusLabels[info.getValue()]}
-      </Badge>
+      <div className="flex flex-wrap items-center gap-1">
+        <Badge variant={info.getValue() === 'OPEN' ? 'default' : 'secondary'}>
+          {ticketStatusLabels[info.getValue()]}
+        </Badge>
+        {/* Only listed with "Show AI-resolved". */}
+        {info.row.original.resolvedByAi && (
+          <Badge variant="outline" title="Resolved by AI">
+            <SparklesIcon data-icon="inline-start" />
+            AI
+          </Badge>
+        )}
+      </div>
     ),
   }),
   columnHelper.accessor('category', {
@@ -143,6 +153,8 @@ function useTicketFilters() {
   const q = searchParams.get('q')?.trim() || undefined
   const rawStatus = searchParams.get('status')
   const rawCategory = searchParams.get('category')
+  // AI-resolved tickets are hidden unless ai=show.
+  const showAiResolved = searchParams.get('ai') === 'show'
   const rawSort = searchParams.get('sort')
   const rawOrder = searchParams.get('order')
   const rawPage = Number(searchParams.get('page'))
@@ -171,7 +183,7 @@ function useTicketFilters() {
     })
   }
 
-  return { q, status, category, sort, order, page, pageSize, update }
+  return { q, status, category, showAiResolved, sort, order, page, pageSize, update }
 }
 
 function TicketsTableSkeleton() {
@@ -270,15 +282,16 @@ function TicketSearch({ value, onSearch }: { value: string; onSearch: (text: str
 }
 
 export default function TicketsPage() {
-  const { q, status, category, sort, order, page, pageSize, update } = useTicketFilters()
-  const filtered = q !== undefined || status !== undefined || category !== undefined
+  const { q, status, category, showAiResolved, sort, order, page, pageSize, update } = useTicketFilters()
+  const filtered = q !== undefined || status !== undefined || category !== undefined || showAiResolved
+  const ai = showAiResolved ? 'show' : undefined
 
   const { data, isError, refetch, isFetching, isPlaceholderData } = useQuery({
-    queryKey: ['tickets', { q, status, category, sort, order, page, pageSize }],
+    queryKey: ['tickets', { q, status, category, ai, sort, order, page, pageSize }],
     queryFn: async ({ signal }) =>
       (
         await api.get<TicketListResponse>('/tickets', {
-          params: { q, status, category, sort, order, page, pageSize },
+          params: { q, status, category, ai, sort, order, page, pageSize },
           signal,
         })
       ).data,
@@ -350,6 +363,15 @@ export default function TicketsPage() {
               </NativeSelectOption>
             ))}
           </NativeSelect>
+        </div>
+        {/* Same height as the selects, so it lines up with them. */}
+        <div className="flex h-8 items-center gap-2">
+          <Checkbox
+            id="ticket-show-ai"
+            checked={showAiResolved}
+            onCheckedChange={(checked) => update({ ai: checked ? 'show' : undefined, page: undefined })}
+          />
+          <Label htmlFor="ticket-show-ai">Show AI-resolved</Label>
         </div>
       </div>
 
