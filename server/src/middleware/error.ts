@@ -22,8 +22,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       : err?.expose && typeof err.status === "number"
         ? err.status
         : 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500 && !(err instanceof HttpError)) console.error(err);
+  // HttpError messages are written for clients (also for 5xx, e.g. 502/503);
+  // unexpected errors never leak their message.
   res.status(status).json({
-    error: status >= 500 ? "Internal Server Error" : err.message,
+    error: err instanceof HttpError || status < 500 ? err.message : "Internal Server Error",
   });
 };

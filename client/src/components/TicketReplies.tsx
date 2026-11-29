@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { AlertCircleIcon } from 'lucide-react'
+import { isAxiosError } from 'axios'
+import { AlertCircleIcon, SparklesIcon } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { api } from '@/lib/api'
 import { apiErrorMessage } from '@/lib/api-error'
@@ -28,7 +29,18 @@ type ReplyValues = z.infer<typeof replySchema>
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-const repliesQueryKey = (ticketId: number) => ['tickets', 'detail', String(ticketId), 'replies']
+// The polish endpoint's 502 (AI call failed) and 503 (not configured) carry
+// messages meant for the agent; everything else gets the usual message.
+function polishErrorMessage(error: unknown) {
+  if (isAxiosError<{ error?: string }>(error)) {
+    const status = error.response?.status
+    const message = error.response?.data?.error
+    if ((status === 502 || status === 503) && message) return message
+  }
+  return apiErrorMessage(error)
+}
+
+const repliesQueryKey =(ticketId: number) => ['tickets', 'detail', String(ticketId), 'replies']
 
 function ReplyItem({ reply }: { reply: TicketReply }) {
   return (
@@ -61,11 +73,17 @@ export default function TicketReplies({ ticketId }: { ticketId: number }) {
     handleSubmit,
     reset,
     setError,
+    clearErrors,
+    setValue,
+    getValues,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(replySchema),
     defaultValues: { body: '' },
   })
+  // "Send reply" stays disabled until the draft has some text (spaces don't count).
+  const hasText = useWatch({ control, name: 'body', compute: (body: string) => body.trim().length > 0 })
 
   const send = useMutation({
     mutationFn: async (values: ReplyValues) =>
@@ -74,6 +92,25 @@ export default function TicketReplies({ ticketId }: { ticketId: number }) {
       queryClient.setQueryData<TicketReply[]>(queryKey, (old) => [...(old ?? []), reply])
     },
   })
+
+  // Rewrites the draft with AI (POST …/replies/polish) and puts the result in
+  // the textarea for the agent to review before sending. Nothing is stored.
+  const polish = useMutation({
+    mutationFn: async (values: ReplyValues) =>
+      (await api.post<{ body: string }>(`/tickets/${ticketId}/replies/polish`, values)).data.body,
+  })
+
+  async function onPolish() {
+    // Shows "Reply is required" etc. instead of calling the AI with an empty draft.
+    if (!(await trigger('body'))) return
+    clearErrors('root')
+    try {
+      const body = await polish.mutateAsync(replySchema.parse({ body: getValues('body') }))
+      setValue('body', body, { shouldDirty: true, shouldValidate: true })
+    } catch (error) {
+      setError('root', { message: polishErrorMessage(error) })
+    }
+  }
 
   async function onSubmit(values: ReplyValues) {
     try {
@@ -144,12 +181,14 @@ export default function TicketReplies({ ticketId }: { ticketId: number }) {
                     className="min-h-28"
                     placeholder="Write a reply…"
                     maxLength={REPLY_MAX_LENGTH}
+                    // Edits made while polishing would be overwritten by the result.
+                    readOnly={polish.isPending}
                     aria-invalid={fieldState.invalid}
                     onKeyDown={(e) => {
                       // Ctrl/Cmd+Enter sends.
                       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault()
-                        void submit()
+                        if (hasText && !polish.isPending) void submit()
                       }
                     }}
                   />
@@ -157,8 +196,17 @@ export default function TicketReplies({ ticketId }: { ticketId: number }) {
                 </Field>
               )}
             />
-            <div>
-              <Button type="submit" disabled={isSubmitting}>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={polish.isPending || isSubmitting}
+                onClick={() => void onPolish()}
+              >
+                <SparklesIcon data-icon="inline-start" />
+                {polish.isPending ? 'Polishing…' : 'Polish'}
+              </Button>
+              <Button type="submit" disabled={!hasText || isSubmitting || polish.isPending}>
                 {isSubmitting ? 'Sending…' : 'Send reply'}
               </Button>
             </div>

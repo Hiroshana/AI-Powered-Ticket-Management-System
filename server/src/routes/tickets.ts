@@ -4,6 +4,7 @@ import type { Prisma } from "../generated/prisma/client.ts";
 import { TicketCategory, TicketStatus } from "../generated/prisma/enums.ts";
 import { HttpError } from "../middleware/error.ts";
 import { prisma } from "../lib/prisma.ts";
+import { isReplyPolishConfigured, polishReply } from "../lib/reply-polish.ts";
 import { requireAuth } from "../middleware/auth.ts";
 
 export const ticketsRouter = Router();
@@ -251,4 +252,37 @@ ticketsRouter.post("/:id/replies", async (req, res) => {
   });
 
   res.status(201).json(reply);
+});
+
+// Rewrites an agent's draft reply with AI (see lib/reply-polish.ts) and returns
+// it as { body } for the agent to review. Nothing is stored or sent.
+ticketsRouter.post("/:id/replies/polish", async (req, res) => {
+  const id = parseTicketId(req.params.id);
+  const parsed = createReplySchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
+  }
+  if (!isReplyPolishConfigured()) {
+    throw new HttpError(503, "AI polishing is not configured");
+  }
+
+  const ticket = await prisma.ticket.findUnique({
+    where: { id },
+    select: { subject: true, body: true, fromName: true },
+  });
+  if (!ticket) throw new HttpError(404, "Ticket not found");
+
+  let body: string;
+  try {
+    body = await polishReply({ draft: parsed.data.body, agentName: req.user!.name, ticket });
+  } catch (error) {
+    console.error("Reply polish failed:", error);
+    throw new HttpError(502, "Could not polish the reply. Please try again.");
+  }
+  // Same limits as a reply, so the result can always be sent as-is.
+  if (body.length === 0 || body.length > 10_000) {
+    throw new HttpError(502, "Could not polish the reply. Please try again.");
+  }
+
+  res.json({ body });
 });

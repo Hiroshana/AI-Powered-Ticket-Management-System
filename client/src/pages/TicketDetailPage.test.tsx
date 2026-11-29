@@ -388,18 +388,25 @@ describe('TicketDetailPage', () => {
       await waitFor(() => expect(textbox).toHaveValue(''))
     })
 
-    test('a blank reply shows a validation error without calling the server', async () => {
+    test('Send reply is disabled until the draft has text', async () => {
       getSpy.mockImplementation(respond(() => ok(ticket)))
       const user = userEvent.setup()
 
       renderPage()
       const textbox = await screen.findByRole('textbox', { name: 'New reply' })
-      await user.type(textbox, '   ')
-      await user.click(screen.getByRole('button', { name: 'Send reply' }))
+      const send = screen.getByRole('button', { name: 'Send reply' })
+      expect(send).toBeDisabled()
 
-      expect(await screen.findByText('Reply is required')).toBeInTheDocument()
-      expect(textbox).toHaveAttribute('aria-invalid', 'true')
+      // Spaces only: still disabled, and Ctrl+Enter does nothing.
+      await user.type(textbox, '   ')
+      expect(send).toBeDisabled()
+      await user.keyboard('{Control>}{Enter}{/Control}')
       expect(postSpy).not.toHaveBeenCalled()
+
+      await user.type(textbox, 'Hi')
+      expect(send).toBeEnabled()
+      await user.clear(textbox)
+      expect(send).toBeDisabled()
     })
 
     test('shows the server error and keeps the draft when sending fails', async () => {
@@ -420,6 +427,63 @@ describe('TicketDetailPage', () => {
       await user.click(screen.getByRole('button', { name: 'Send reply' }))
 
       expect(await screen.findByText('Ticket not found')).toBeInTheDocument()
+      expect(textbox).toHaveValue('Hello')
+    })
+
+    test('Polish replaces the draft with the AI rewrite without sending it', async () => {
+      getSpy.mockImplementation(respond(() => ok(ticket)))
+      let resolve!: (value: AxiosResponse) => void
+      postSpy.mockReturnValue(new Promise<AxiosResponse>((r) => (resolve = r)))
+      const user = userEvent.setup()
+
+      renderPage()
+      const textbox = await screen.findByRole('textbox', { name: 'New reply' })
+      await user.type(textbox, '  hi sam refund done  ')
+      await user.click(screen.getByRole('button', { name: 'Polish' }))
+
+      expect(postSpy).toHaveBeenCalledWith('/tickets/42/replies/polish', { body: 'hi sam refund done' })
+      expect(await screen.findByRole('button', { name: 'Polishing…' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Send reply' })).toBeDisabled()
+
+      resolve({ data: { body: 'Hi Sam, your refund has been processed.' } } as AxiosResponse)
+      await waitFor(() => expect(textbox).toHaveValue('Hi Sam, your refund has been processed.'))
+      expect(screen.getByRole('button', { name: 'Send reply' })).toBeEnabled()
+      expect(postSpy).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('list', { name: 'Replies' })).not.toBeInTheDocument()
+    })
+
+    test('Polish on a blank draft shows a validation error without calling the server', async () => {
+      getSpy.mockImplementation(respond(() => ok(ticket)))
+      const user = userEvent.setup()
+
+      renderPage()
+      await screen.findByRole('textbox', { name: 'New reply' })
+      await user.click(screen.getByRole('button', { name: 'Polish' }))
+
+      expect(await screen.findByText('Reply is required')).toBeInTheDocument()
+      expect(postSpy).not.toHaveBeenCalled()
+    })
+
+    test('shows the server error and keeps the draft when polishing fails', async () => {
+      getSpy.mockImplementation(respond(() => ok(ticket)))
+      const response = {
+        status: 503,
+        data: { error: 'AI polishing is not configured' },
+        headers: {},
+        statusText: '',
+        config: { headers: new AxiosHeaders() },
+      }
+      postSpy.mockImplementation(() =>
+        Promise.reject(new AxiosError('Unavailable', '503', undefined, undefined, response)),
+      )
+      const user = userEvent.setup()
+
+      renderPage()
+      const textbox = await screen.findByRole('textbox', { name: 'New reply' })
+      await user.type(textbox, 'Hello')
+      await user.click(screen.getByRole('button', { name: 'Polish' }))
+
+      expect(await screen.findByText('AI polishing is not configured')).toBeInTheDocument()
       expect(textbox).toHaveValue('Hello')
     })
   })
