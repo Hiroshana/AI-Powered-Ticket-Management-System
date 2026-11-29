@@ -3,6 +3,7 @@ import express, { Router } from "express";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { HttpError } from "../middleware/error.ts";
+import { enqueueTicketClassification } from "../lib/ticket-classifier.ts";
 import { createTicketFromEmail } from "../lib/tickets.ts";
 
 // Called by the email provider (not a browser), so it's authenticated with a
@@ -48,4 +49,8 @@ inboundEmailRouter.post("/", requireInboundSecret, express.json({ limit: "1mb" }
   }
   const { ticket, created } = await createTicketFromEmail(parsed.data);
   res.status(created ? 201 : 200).json({ ticket });
+  // A pg-boss worker classifies the ticket later (lib/ticket-classifier.ts), so
+  // the provider gets its response without waiting for the model. Not awaited;
+  // failures are logged. Retries of the same email aren't queued again.
+  if (created) void enqueueTicketClassification(ticket.id);
 });
