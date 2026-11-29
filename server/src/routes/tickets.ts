@@ -4,7 +4,9 @@ import type { Prisma } from "../generated/prisma/client.ts";
 import { TicketCategory, TicketStatus } from "../generated/prisma/enums.ts";
 import { HttpError } from "../middleware/error.ts";
 import { prisma } from "../lib/prisma.ts";
-import { isReplyPolishConfigured, polishReply } from "../lib/reply-polish.ts";
+import { isAiConfigured } from "../lib/ai.ts";
+import { polishReply } from "../lib/reply-polish.ts";
+import { summarizeTicket } from "../lib/ticket-summary.ts";
 import { requireAuth } from "../middleware/auth.ts";
 
 export const ticketsRouter = Router();
@@ -262,7 +264,7 @@ ticketsRouter.post("/:id/replies/polish", async (req, res) => {
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
   }
-  if (!isReplyPolishConfigured()) {
+  if (!isAiConfigured()) {
     throw new HttpError(503, "AI polishing is not configured");
   }
 
@@ -285,4 +287,44 @@ ticketsRouter.post("/:id/replies/polish", async (req, res) => {
   }
 
   res.json({ body });
+});
+
+// Summarizes the ticket and its replies with AI (see lib/ticket-summary.ts) and
+// returns { summary }. Generated fresh on every call; nothing is stored.
+ticketsRouter.post("/:id/summary", async (req, res) => {
+  const id = parseTicketId(req.params.id);
+  if (!isAiConfigured()) {
+    throw new HttpError(503, "AI summaries are not configured");
+  }
+
+  const ticket = await prisma.ticket.findUnique({
+    where: { id },
+    select: {
+      subject: true,
+      body: true,
+      fromName: true,
+      status: true,
+      category: true,
+      createdAt: true,
+      assignee: { select: { name: true } },
+      replies: {
+        select: { body: true, createdAt: true, author: { select: { name: true } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
+    },
+  });
+  if (!ticket) throw new HttpError(404, "Ticket not found");
+
+  let summary: string;
+  try {
+    summary = await summarizeTicket(ticket);
+  } catch (error) {
+    console.error("Ticket summary failed:", error);
+    throw new HttpError(502, "Could not summarize the ticket. Please try again.");
+  }
+  if (summary.length === 0) {
+    throw new HttpError(502, "Could not summarize the ticket. Please try again.");
+  }
+
+  res.json({ summary });
 });

@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { MockLanguageModelV4 } from "ai/test";
 import { createApp } from "./app.ts";
 import { prisma } from "./lib/prisma.ts";
-import { setReplyPolishModel } from "./lib/reply-polish.ts";
+import { setAiModel } from "./lib/ai.ts";
 import { createCredentialUser } from "./lib/users.ts";
 
 const id = crypto.randomUUID();
@@ -48,7 +48,7 @@ beforeAll(async () => {
   ticketId = ticket.id;
 });
 
-afterEach(() => setReplyPolishModel(undefined));
+afterEach(() => setAiModel(undefined));
 
 afterAll(async () => {
   server.close();
@@ -65,14 +65,14 @@ const polish = (ticket: string | number, body: unknown, withCookie = true) =>
 
 test("polish requires a session", async () => {
   const model = new MockLanguageModelV4({ doGenerate: generated("x") });
-  setReplyPolishModel(model);
+  setAiModel(model);
   expect((await polish(ticketId, { body: "hi" }, false)).status).toBe(401);
   expect(model.doGenerateCalls).toHaveLength(0);
 });
 
 test("polish returns the model's rewrite and sends the ticket and draft as context", async () => {
   const model = new MockLanguageModelV4({ doGenerate: generated("  Hi Sam, we have refunded you.\n") });
-  setReplyPolishModel(model);
+  setAiModel(model);
 
   const res = await polish(ticketId, { body: "  hi sam we refundd u  " });
   expect(res.status).toBe(200);
@@ -91,14 +91,14 @@ test.each([
   [{ body: "   " }, "Reply is required"],
   [{ body: "a".repeat(10_001) }, "Reply must be at most 10,000 characters"],
 ])("polish with an invalid draft %j returns 400", async (payload, error) => {
-  setReplyPolishModel(new MockLanguageModelV4({ doGenerate: generated("x") }));
+  setAiModel(new MockLanguageModelV4({ doGenerate: generated("x") }));
   const res = await polish(ticketId, payload);
   expect(res.status).toBe(400);
   expect(await res.json()).toEqual({ error });
 });
 
 test("polish on a missing ticket returns 404, and a bad id 400", async () => {
-  setReplyPolishModel(new MockLanguageModelV4({ doGenerate: generated("x") }));
+  setAiModel(new MockLanguageModelV4({ doGenerate: generated("x") }));
   expect((await polish(2_147_483_647, { body: "hi" })).status).toBe(404);
   expect((await polish("abc", { body: "hi" })).status).toBe(400);
 });
@@ -113,7 +113,7 @@ test("polish returns 502 when the model fails or returns nothing", async () => {
       },
       generated("   "),
     ]) {
-      setReplyPolishModel(new MockLanguageModelV4({ doGenerate }));
+      setAiModel(new MockLanguageModelV4({ doGenerate }));
       const res = await polish(ticketId, { body: "hi" });
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "Could not polish the reply. Please try again." });

@@ -1,18 +1,5 @@
-import { openai } from "@ai-sdk/openai";
-import { generateText, type LanguageModel } from "ai";
-
-// Model that polishes agents' replies. Tests swap it for a mock with
-// setReplyPolishModel(); the default reads OPENAI_API_KEY from the env.
-const DEFAULT_MODEL_ID = "gpt-6-luna";
-let model: LanguageModel | undefined;
-
-export function setReplyPolishModel(next: LanguageModel | undefined) {
-  model = next;
-}
-
-export function isReplyPolishConfigured() {
-  return model !== undefined || Boolean(process.env.OPENAI_API_KEY);
-}
+import { generateText } from "ai";
+import { aiModel } from "./ai.ts";
 
 const instructions = `You turn draft replies written by support agents of a learning platform into the email sent to the customer.
 Agents often write a short note (for example "we have fix"). Write it out as a complete, warm and professional support email:
@@ -37,7 +24,7 @@ export type PolishReplyInput = {
 // Returns the polished reply text. Throws if the model call fails.
 export async function polishReply({ draft, agentName, ticket }: PolishReplyInput): Promise<string> {
   const { text } = await generateText({
-    model: model ?? openai(DEFAULT_MODEL_ID),
+    model: aiModel(),
     instructions,
     prompt: [
       `<ticket>`,

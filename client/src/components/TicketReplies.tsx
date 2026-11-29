@@ -1,11 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { isAxiosError } from 'axios'
 import { AlertCircleIcon, SparklesIcon } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { api } from '@/lib/api'
-import { apiErrorMessage } from '@/lib/api-error'
+import { aiErrorMessage, apiErrorMessage } from '@/lib/api-error'
 import type { TicketRepliesResponse, TicketReply } from '@/lib/tickets'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -28,17 +27,6 @@ const replySchema = z.object({
 type ReplyValues = z.infer<typeof replySchema>
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-// The polish endpoint's 502 (AI call failed) and 503 (not configured) carry
-// messages meant for the agent; everything else gets the usual message.
-function polishErrorMessage(error: unknown) {
-  if (isAxiosError<{ error?: string }>(error)) {
-    const status = error.response?.status
-    const message = error.response?.data?.error
-    if ((status === 502 || status === 503) && message) return message
-  }
-  return apiErrorMessage(error)
-}
 
 const repliesQueryKey =(ticketId: number) => ['tickets', 'detail', String(ticketId), 'replies']
 
@@ -108,7 +96,7 @@ export default function TicketReplies({ ticketId }: { ticketId: number }) {
       const body = await polish.mutateAsync(replySchema.parse({ body: getValues('body') }))
       setValue('body', body, { shouldDirty: true, shouldValidate: true })
     } catch (error) {
-      setError('root', { message: polishErrorMessage(error) })
+      setError('root', { message: aiErrorMessage(error) })
     }
   }
 

@@ -124,6 +124,22 @@ describe('TicketDetailPage', () => {
     expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveDisplayValue('Unassigned')
   })
 
+  test('shows the Summarize button below the message and summarizes this ticket', async () => {
+    getSpy.mockImplementation(respond(() => ok(ticket)))
+    postSpy.mockReturnValue(ok({ summary: 'Sam wants a refund.' }))
+    const user = userEvent.setup()
+
+    renderPage()
+    const message = await screen.findByText(/I would like a refund\./)
+    const summarize = screen.getByRole('button', { name: 'Summarize' })
+    // The button comes after the message in the document.
+    expect(message.compareDocumentPosition(summarize) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(summarize)
+    expect(postSpy).toHaveBeenCalledWith('/tickets/42/summary')
+    expect(await screen.findByText('Sam wants a refund.')).toBeInTheDocument()
+  })
+
   test('shows "not found" for a 404', async () => {
     getSpy.mockImplementation(respond(() => fail(404)))
 

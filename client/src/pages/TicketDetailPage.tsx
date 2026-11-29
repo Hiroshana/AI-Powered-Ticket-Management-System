@@ -15,6 +15,7 @@ import {
 import TicketAssigneeSelect from '@/components/TicketAssigneeSelect'
 import TicketFieldSelect, { type SelectOption } from '@/components/TicketFieldSelect'
 import TicketReplies from '@/components/TicketReplies'
+import TicketSummary from '@/components/TicketSummary'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -161,6 +162,9 @@ export default function TicketDetailPage() {
                   <p className="text-sm break-words whitespace-pre-wrap">{ticket.body}</p>
                 </CardContent>
               </Card>
+
+              {/* Keyed so a summary never carries over to another ticket. */}
+              <TicketSummary key={ticket.id} ticketId={ticket.id} />
 
               <TicketReplies ticketId={ticket.id} />
             </div>
