@@ -48,6 +48,8 @@ export default function TicketFieldSelect({
         queryKey: ['tickets'],
         predicate: (query) => query.queryKey[1] !== 'detail' && query.queryKey[1] !== 'assignees',
       })
+      // Its counts depend on status (open, resolution time).
+      await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
   })
 

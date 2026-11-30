@@ -20,6 +20,11 @@ export default function Layout() {
             AI - Powered Ticket Management System
           </Link>
           {session && (
+            <Link to="/" className="text-sm hover:underline">
+              Dashboard
+            </Link>
+          )}
+          {session && (
             <Link to="/tickets" className="text-sm hover:underline">
               Tickets
             </Link>

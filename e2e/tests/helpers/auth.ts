@@ -37,8 +37,8 @@ export const submitButton = (page: Page) => page.getByRole('button', { name: /^S
 export const signOutButton = (page: Page) =>
   page.getByRole('button', { name: 'Sign out', exact: true })
 export const usersLink = (page: Page) => page.getByRole('link', { name: 'Users', exact: true })
-export const welcomeHeading = (page: Page) =>
-  page.getByRole('heading', { name: 'Welcome', exact: true })
+export const dashboardHeading = (page: Page) =>
+  page.getByRole('heading', { name: 'Dashboard', exact: true })
 export const usersHeading = (page: Page) =>
   page.getByRole('heading', { name: 'Users', exact: true })
 export const alertWith = (page: Page, text: string | RegExp) =>
@@ -53,7 +53,7 @@ export async function submitLogin(page: Page, email: string, password: string) {
 export async function expectSignedIn(page: Page, user: TestUser) {
   await expect(page).toHaveURL('/')
   await expect(page.getByRole('banner').getByText(user.name, { exact: true })).toBeVisible()
-  await expect(welcomeHeading(page)).toBeVisible()
+  await expect(dashboardHeading(page)).toBeVisible()
 }
 
 // Waits for the login form, then checks that no signed-in content is left.
@@ -61,7 +61,7 @@ export async function expectLoginPage(page: Page) {
   await expect(page).toHaveURL('/login')
   await expect(submitButton(page)).toBeVisible()
   await expect(signOutButton(page)).toHaveCount(0)
-  await expect(welcomeHeading(page)).toHaveCount(0)
+  await expect(dashboardHeading(page)).toHaveCount(0)
   await expect(usersHeading(page)).toHaveCount(0)
 }
 

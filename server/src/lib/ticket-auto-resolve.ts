@@ -133,7 +133,7 @@ export async function runAutoResolveJob({ ticketId }: AutoResolveJob): Promise<v
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.ticket.updateMany({
       where: { id: ticketId, status: "PROCESSING" },
-      data: { status: "RESOLVED", resolvedByAi: true },
+      data: { status: "RESOLVED", resolvedByAi: true, resolvedAt: new Date() },
     });
     if (count === 1) {
       await tx.ticketReply.create({ data: { ticketId, body: decision.reply, fromAi: true, authorId: null } });

@@ -1,0 +1,79 @@
+import { afterEach, expect, spyOn, test } from 'bun:test'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import type { AxiosResponse } from 'axios'
+import { api } from '@/lib/api'
+import type { DashboardStats } from '@/lib/dashboard'
+import DashboardPage from './DashboardPage.tsx'
+
+const getSpy = spyOn(api, 'get')
+
+afterEach(() => {
+  getSpy.mockReset()
+})
+
+function renderPage() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <DashboardPage />
+    </QueryClientProvider>,
+  )
+}
+
+const stats: DashboardStats = {
+  totalTickets: 1234,
+  openTickets: 56,
+  aiResolvedTickets: 410,
+  aiResolvedPercent: 33.2,
+  averageResolutionSeconds: 2 * 86_400 + 4 * 3600,
+  ticketsPerDay: [
+    { date: '2026-11-28', count: 3 },
+    { date: '2026-11-29', count: 5 },
+  ],
+}
+
+// The value shown in the card with this label.
+const valueOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent
+
+test('shows the five metrics', async () => {
+  getSpy.mockResolvedValue({ data: stats } as AxiosResponse)
+  renderPage()
+
+  expect(await screen.findByText('1,234')).toBeInTheDocument()
+  expect(getSpy).toHaveBeenCalledWith('/dashboard', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+  expect(valueOf('Total tickets')).toBe('1,234')
+  expect(valueOf('Open tickets')).toBe('56')
+  expect(valueOf('Resolved by AI')).toBe('410')
+  expect(valueOf('% resolved by AI')).toBe('33.2%')
+  expect(valueOf('Avg. resolution time')).toBe('2d 4h')
+})
+
+test('shows a dash when no ticket has been resolved yet', async () => {
+  getSpy.mockResolvedValue({
+    data: { ...stats, totalTickets: 0, openTickets: 0, aiResolvedTickets: 0, aiResolvedPercent: 0, averageResolutionSeconds: null },
+  } as AxiosResponse)
+  renderPage()
+
+  expect(await screen.findByText('0%')).toBeInTheDocument()
+  expect(valueOf('Avg. resolution time')).toBe('—')
+})
+
+test('shows a loading state, then an error when the request fails', async () => {
+  getSpy.mockRejectedValue(new Error('Network Error'))
+  renderPage()
+
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the dashboard. Please try again.')
+  expect(screen.queryByText('Total tickets')).not.toBeInTheDocument()
+})
+
+test('shows the tickets-per-day chart below the metrics', async () => {
+  getSpy.mockResolvedValue({ data: stats } as AxiosResponse)
+  renderPage()
+
+  const caption = await screen.findByText('Last 2 days (UTC) · 8 tickets')
+  // Document order: the metric cards come first.
+  expect(screen.getByText('Avg. resolution time').compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByRole('table', { name: 'Tickets per day' })).toBeInTheDocument()
+})

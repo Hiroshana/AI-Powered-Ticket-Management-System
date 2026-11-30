@@ -185,6 +185,14 @@ const updateTicketSchema = z
   })
   .refine((data) => Object.values(data).some((v) => v !== undefined), "Nothing to update");
 
+// The resolution time is when a ticket first became RESOLVED or CLOSED: kept
+// from RESOLVED to CLOSED, cleared on reopening. undefined leaves it unchanged.
+function resolvedAtFor(status: TicketStatus | undefined, current: Date | null): Date | null | undefined {
+  if (status === "OPEN") return null;
+  if ((status === "RESOLVED" || status === "CLOSED") && current === null) return new Date();
+  return undefined;
+}
+
 ticketsRouter.patch("/:id", async (req, res) => {
   const id = parseTicketId(req.params.id);
   const parsed = updateTicketSchema.safeParse(req.body ?? {});
@@ -202,12 +210,12 @@ ticketsRouter.patch("/:id", async (req, res) => {
       });
       if (!assignee) throw new HttpError(400, "Assignee must be an active user");
     }
-    const existing = await tx.ticket.findUnique({ where: { id }, select: { id: true } });
+    const existing = await tx.ticket.findUnique({ where: { id }, select: { resolvedAt: true } });
     if (!existing) throw new HttpError(404, "Ticket not found");
     // Undefined fields are left unchanged by Prisma.
     return tx.ticket.update({
       where: { id },
-      data: { assigneeId, status, category },
+      data: { assigneeId, status, category, resolvedAt: resolvedAtFor(status, existing.resolvedAt) },
       select: ticketDetailFields,
     });
   });

@@ -146,7 +146,8 @@ const assignees = await prisma.user.findMany({
 });
 
 const now = Date.now();
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 let created = 0;
 
 for (const [i, [subject, body, category]] of demos.entries()) {
@@ -167,6 +168,10 @@ for (const [i, [subject, body, category]] of demos.entries()) {
       ? assignees[Math.floor(rand() * assignees.length)]!
       : null;
 
+  // Resolved/closed tickets took between 1 hour and 5 days (never in the future).
+  const resolvedAt =
+    status === "OPEN" ? null : new Date(Math.min(now, createdAt.getTime() + (1 + rand() * 119) * HOUR));
+
   // Very new tickets often haven't been categorized yet.
   const finalCategory = category && ageDays < 3 && rand() < 0.5 ? null : category;
 
@@ -186,6 +191,7 @@ for (const [i, [subject, body, category]] of demos.entries()) {
       assigneeId: assignee?.id ?? null,
       messageId,
       createdAt,
+      resolvedAt,
     },
   });
   created++;

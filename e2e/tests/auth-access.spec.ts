@@ -14,7 +14,7 @@ import {
   test,
   usersHeading,
   usersLink,
-  welcomeHeading,
+  dashboardHeading,
 } from './helpers/auth.ts'
 
 const notFoundHeading = (page: Page) =>
@@ -156,7 +156,7 @@ test.describe('agent role', () => {
     await page.goto('/users')
     await expect(loader(page)).toBeVisible()
     await expect(usersHeading(page)).toHaveCount(0)
-    await expect(welcomeHeading(page)).toHaveCount(0)
+    await expect(dashboardHeading(page)).toHaveCount(0)
     hold.release()
     await expectSignedIn(page, agent)
   })

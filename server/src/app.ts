@@ -7,6 +7,7 @@ import { meRouter } from "./routes/me.ts";
 import { usersRouter } from "./routes/users.ts";
 import { inboundEmailRouter } from "./routes/inbound-email.ts";
 import { ticketsRouter } from "./routes/tickets.ts";
+import { dashboardRouter } from "./routes/dashboard.ts";
 import { errorHandler, notFound } from "./middleware/error.ts";
 
 export function createApp() {
@@ -31,6 +32,7 @@ export function createApp() {
   app.use("/api/me", meRouter);
   app.use("/api/users", usersRouter);
   app.use("/api/tickets", ticketsRouter);
+  app.use("/api/dashboard", dashboardRouter);
 
   app.use(notFound);
   app.use(errorHandler);

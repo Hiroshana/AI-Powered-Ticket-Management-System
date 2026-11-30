@@ -153,6 +153,13 @@ test("a new ticket starts NEW, is PROCESSING while the AI works, then RESOLVED w
     ],
   });
 
+  const { createdAt, resolvedAt } = await prisma.ticket.findUniqueOrThrow({
+    where: { id: ticketId },
+    select: { createdAt: true, resolvedAt: true },
+  });
+  expect(resolvedAt).toBeInstanceOf(Date);
+  expect(resolvedAt!.getTime()).toBeGreaterThanOrEqual(createdAt.getTime());
+
   const prompt = JSON.stringify(autoResolveCalls(model)[0]?.prompt);
   expect(prompt).toContain("Click **Forgot Password** on the login page");
   expect(prompt).toContain("How do I reset my password?");

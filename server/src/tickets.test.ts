@@ -487,6 +487,41 @@ test("updates the status", async () => {
   expect(row.status).toBe("RESOLVED");
 });
 
+describe("resolvedAt", () => {
+  const resolvedAtOf = async (ticketId: number) =>
+    (await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId }, select: { resolvedAt: true } })).resolvedAt;
+
+  test.each(["RESOLVED", "CLOSED"])("is set when the status becomes %s", async (status) => {
+    const ticket = await scratchTicket();
+    expect(await resolvedAtOf(ticket.id)).toBeNull();
+    const before = Date.now();
+    expect((await patchTicket(ticket.id, { status })).status).toBe(200);
+    const resolvedAt = await resolvedAtOf(ticket.id);
+    expect(resolvedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  test("is kept from RESOLVED to CLOSED, and by changes that don't touch the status", async () => {
+    const ticket = await scratchTicket();
+    await patchTicket(ticket.id, { status: "RESOLVED" });
+    const first = await resolvedAtOf(ticket.id);
+    await Bun.sleep(5);
+    await patchTicket(ticket.id, { status: "CLOSED" });
+    await patchTicket(ticket.id, { category: "GENERAL_QUESTION" });
+    expect(await resolvedAtOf(ticket.id)).toEqual(first);
+  });
+
+  test("is cleared when the ticket is reopened, and set again when it's resolved again", async () => {
+    const ticket = await scratchTicket();
+    await patchTicket(ticket.id, { status: "RESOLVED" });
+    const first = await resolvedAtOf(ticket.id);
+    await patchTicket(ticket.id, { status: "OPEN" });
+    expect(await resolvedAtOf(ticket.id)).toBeNull();
+    await Bun.sleep(5);
+    await patchTicket(ticket.id, { status: "RESOLVED" });
+    expect((await resolvedAtOf(ticket.id))!.getTime()).toBeGreaterThan(first!.getTime());
+  });
+});
+
 test("sets and clears the category", async () => {
   const ticket = await scratchTicket();
   const set = await patchTicket(ticket.id, { category: "TECHNICAL_QUESTION" });

@@ -110,6 +110,9 @@ model Ticket {
   status     TicketStatus    @default(OPEN)
   // True when AI auto-resolution answered and resolved the ticket.
   resolvedByAi Boolean       @default(false)
+  // When the ticket first became RESOLVED or CLOSED (kept from RESOLVED to
+  // CLOSED, cleared when it's reopened). Used for the average resolution time.
+  resolvedAt DateTime?
   // Optional with no default: set later (e.g. by AI classification).
   category   TicketCategory?
   // RFC 5322 Message-ID of the inbound email; dedupes webhook retries.
