@@ -224,6 +224,32 @@ describe('TicketsPage', () => {
     expect(currentUrl()).toBe('/tickets?category=TECHNICAL_QUESTION')
   })
 
+  test('the assignee filter comes from the URL and updates it', async () => {
+    const user = userEvent.setup()
+    getSpy.mockReturnValue(ok(response()))
+
+    renderPage('/tickets?status=OPEN&assignee=me')
+    await screen.findByRole('table', { name: 'Tickets' })
+    expect(lastParams()).toMatchObject({ status: 'OPEN', assignee: 'me' })
+    expect(screen.getByLabelText('Assignee')).toHaveValue('me')
+
+    await user.selectOptions(screen.getByLabelText('Assignee'), 'none')
+    await waitFor(() => expect(lastParams()).toMatchObject({ assignee: 'none', page: 1 }))
+    expect(currentUrl()).toBe('/tickets?status=OPEN&assignee=none')
+
+    await user.selectOptions(screen.getByLabelText('Assignee'), '')
+    await waitFor(() => expect(lastParams()).toMatchObject({ assignee: undefined }))
+    expect(currentUrl()).toBe('/tickets?status=OPEN')
+  })
+
+  test('ignores an unknown assignee filter', async () => {
+    getSpy.mockReturnValue(ok(response()))
+    renderPage('/tickets?assignee=someone')
+    await screen.findByRole('table', { name: 'Tickets' })
+    expect(lastParams()).toMatchObject({ assignee: undefined })
+    expect(screen.getByLabelText('Assignee')).toHaveValue('')
+  })
+
   test('searching waits for a pause, then requests page 1 and updates the URL', async () => {
     const user = userEvent.setup()
     getSpy.mockReturnValue(ok(response({ total: 60, page: 3 })))

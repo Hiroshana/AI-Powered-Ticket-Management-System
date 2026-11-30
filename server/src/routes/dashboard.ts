@@ -22,6 +22,16 @@ export type DashboardStats = {
   averageResolutionSeconds: number | null;
   // The last CHART_DAYS UTC days, oldest first, ending today; days without tickets are 0.
   ticketsPerDay: DayCount[];
+  // Every ticket in exactly one group (they add up to totalTickets), by status:
+  // NEW/PROCESSING, OPEN, and RESOLVED/CLOSED split by who resolved it.
+  ticketBreakdown: TicketBreakdown;
+};
+
+export type TicketBreakdown = {
+  withAi: number;
+  waitingForAgent: number;
+  resolvedByAi: number;
+  resolvedByAgents: number;
 };
 
 export function toDashboardStats(counts: Omit<DashboardStats, "aiResolvedPercent">): DashboardStats {
@@ -36,7 +46,7 @@ export function toDashboardStats(counts: Omit<DashboardStats, "aiResolvedPercent
 // Any signed-in user can see the dashboard.
 dashboardRouter.get("/", requireAuth, async (_req, res) => {
   // Sent together in one transaction (one round of queries, one connection).
-  const [totalTickets, openTickets, aiResolvedTickets, average, ticketsPerDay] = await prisma.$transaction([
+  const [totalTickets, openTickets, aiResolvedTickets, average, ticketsPerDay, breakdown] = await prisma.$transaction([
     prisma.ticket.count(),
     prisma.ticket.count({ where: { status: "OPEN" } }),
     prisma.ticket.count({ where: { resolvedByAi: true } }),
@@ -57,6 +67,13 @@ dashboardRouter.get("/", requireAuth, async (_req, res) => {
       LEFT JOIN "ticket" t ON t."createdAt" >= day AND t."createdAt" < day + interval '1 day'
       GROUP BY day
       ORDER BY day`,
+    prisma.$queryRaw<TicketBreakdown[]>`
+      SELECT
+        COUNT(*) FILTER (WHERE status IN ('NEW', 'PROCESSING'))::int AS "withAi",
+        COUNT(*) FILTER (WHERE status = 'OPEN')::int AS "waitingForAgent",
+        COUNT(*) FILTER (WHERE status IN ('RESOLVED', 'CLOSED') AND "resolvedByAi")::int AS "resolvedByAi",
+        COUNT(*) FILTER (WHERE status IN ('RESOLVED', 'CLOSED') AND NOT "resolvedByAi")::int AS "resolvedByAgents"
+      FROM "ticket"`,
   ]);
 
   res.json(
@@ -66,6 +83,7 @@ dashboardRouter.get("/", requireAuth, async (_req, res) => {
       aiResolvedTickets,
       averageResolutionSeconds: average[0]?.avg ?? null,
       ticketsPerDay,
+      ticketBreakdown: breakdown[0] ?? { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 },
     }),
   );
 });

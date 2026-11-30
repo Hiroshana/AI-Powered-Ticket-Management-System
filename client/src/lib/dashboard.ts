@@ -7,6 +7,18 @@ export type DashboardStats = {
   averageResolutionSeconds: number | null
   // The last 30 UTC days, oldest first, ending today; days without tickets are 0.
   ticketsPerDay: DayCount[]
+  // Every ticket in exactly one group; they add up to totalTickets.
+  ticketBreakdown: TicketBreakdown
+}
+
+export type TicketBreakdown = {
+  // NEW or PROCESSING: the AI is still working on them.
+  withAi: number
+  // OPEN.
+  waitingForAgent: number
+  // RESOLVED or CLOSED, split by who resolved them.
+  resolvedByAi: number
+  resolvedByAgents: number
 }
 
 const MINUTE = 60

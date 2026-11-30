@@ -169,6 +169,36 @@ test("filters by category", async () => {
   expect(mine(body)).toEqual(["newest", "middle"]);
 });
 
+test("assignee=me lists the signed-in user's tickets; assignee=none the unassigned ones", async () => {
+  expect(mine(await listOk("?assignee=me&pageSize=100"))).toEqual(["newest"]);
+  expect(mine(await listOk("?assignee=me&pageSize=100", adminCookie))).toEqual(["middle"]);
+  expect(mine(await listOk("?assignee=none&pageSize=100"))).toEqual(["tie-b", "tie-a", "oldest"]);
+  expect(mine(await listOk("?assignee=none&status=OPEN&pageSize=100"))).toEqual(["tie-a", "oldest"]);
+});
+
+test("rejects an unknown assignee filter", async () => {
+  const res = await list("?assignee=someone");
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ error: "Assignee must be me or none" });
+});
+
+test("GET /api/tickets/counts requires a session", async () => {
+  expect((await fetch(`${baseUrl}/api/tickets/counts`)).status).toBe(401);
+});
+
+test("GET /api/tickets/counts matches the open, assigned-to-me and unassigned lists", async () => {
+  for (const cookie of [agentCookie, adminCookie]) {
+    const res = await fetch(`${baseUrl}/api/tickets/counts`, { headers: { Cookie: cookie } });
+    expect(res.status).toBe(200);
+    const counts = (await res.json()) as { open: number; mine: number; unassigned: number };
+    expect(counts).toEqual({
+      open: (await listOk("?status=OPEN&pageSize=1", cookie)).total,
+      mine: (await listOk("?status=OPEN&assignee=me&pageSize=1", cookie)).total,
+      unassigned: (await listOk("?status=OPEN&assignee=none&pageSize=1", cookie)).total,
+    });
+  }
+});
+
 test("combines status and category filters", async () => {
   const body = await listOk("?status=OPEN&category=REFUND_REQUEST");
   expect(body.tickets.every((t) => t.status === "OPEN" && t.category === "REFUND_REQUEST")).toBe(true);

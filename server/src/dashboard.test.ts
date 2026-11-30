@@ -85,6 +85,32 @@ test("counts tickets, open tickets and AI-resolved tickets, and averages resolut
   expect(now.averageResolutionSeconds).toBe(await expectedAverage());
 });
 
+test("ticketBreakdown puts every ticket in one group, by status and who resolved it", async () => {
+  const before = (await stats()).ticketBreakdown;
+
+  const ticket = (data: { status: "NEW" | "PROCESSING" | "OPEN" | "RESOLVED" | "CLOSED"; resolvedByAi?: boolean }) =>
+    prisma.ticket.create({
+      data: { subject: `breakdown ${id}`, body: "Body", fromEmail: sender, fromName: "Dee", createdAt: created, ...data },
+    });
+  await ticket({ status: "NEW" });
+  await ticket({ status: "PROCESSING" });
+  await ticket({ status: "OPEN" });
+  // Reopened after the AI resolved it: waiting for an agent again.
+  await ticket({ status: "OPEN", resolvedByAi: true });
+  await ticket({ status: "RESOLVED", resolvedByAi: true });
+  await ticket({ status: "CLOSED", resolvedByAi: true });
+  await ticket({ status: "RESOLVED" });
+
+  const now = await stats();
+  const { ticketBreakdown: after } = now;
+  expect(after.withAi - before.withAi).toBe(2);
+  expect(after.waitingForAgent - before.waitingForAgent).toBe(2);
+  expect(after.resolvedByAi - before.resolvedByAi).toBe(2);
+  expect(after.resolvedByAgents - before.resolvedByAgents).toBe(1);
+  expect(after.withAi + after.waitingForAgent + after.resolvedByAi + after.resolvedByAgents).toBe(now.totalTickets);
+  expect(after.waitingForAgent).toBe(now.openTickets);
+});
+
 test("tickets without resolvedAt don't count towards the average", async () => {
   await prisma.ticket.create({
     data: { subject: `dashboard ${id}`, body: "Body", fromEmail: sender, fromName: "Dee", status: "RESOLVED", createdAt: created },
@@ -135,22 +161,23 @@ describe("ticketsPerDay", () => {
 
 describe("toDashboardStats", () => {
   test("no tickets: 0% and no average", () => {
-    expect(toDashboardStats({ totalTickets: 0, openTickets: 0, aiResolvedTickets: 0, averageResolutionSeconds: null, ticketsPerDay: [] })).toEqual({
+    expect(toDashboardStats({ totalTickets: 0, openTickets: 0, aiResolvedTickets: 0, averageResolutionSeconds: null, ticketsPerDay: [], ticketBreakdown: { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 } })).toEqual({
       totalTickets: 0,
       openTickets: 0,
       aiResolvedTickets: 0,
       aiResolvedPercent: 0,
       averageResolutionSeconds: null,
       ticketsPerDay: [],
+      ticketBreakdown: { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 },
     });
   });
 
   test("rounds the percentage to one decimal and the average to whole seconds", () => {
-    expect(toDashboardStats({ totalTickets: 3, openTickets: 1, aiResolvedTickets: 1, averageResolutionSeconds: 90.6, ticketsPerDay: [] })).toMatchObject({
+    expect(toDashboardStats({ totalTickets: 3, openTickets: 1, aiResolvedTickets: 1, averageResolutionSeconds: 90.6, ticketsPerDay: [], ticketBreakdown: { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 } })).toMatchObject({
       aiResolvedPercent: 33.3,
       averageResolutionSeconds: 91,
     });
-    expect(toDashboardStats({ totalTickets: 3, openTickets: 0, aiResolvedTickets: 2, averageResolutionSeconds: 0, ticketsPerDay: [] })).toMatchObject({
+    expect(toDashboardStats({ totalTickets: 3, openTickets: 0, aiResolvedTickets: 2, averageResolutionSeconds: 0, ticketsPerDay: [], ticketBreakdown: { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 } })).toMatchObject({
       aiResolvedPercent: 66.7,
       averageResolutionSeconds: 0,
     });

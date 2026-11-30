@@ -64,7 +64,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background px-4">
+      <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M4 6h16M4 12h10M4 18h6" />
+        </svg>
+      </span>
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle className="text-xl">Sign in</CardTitle>

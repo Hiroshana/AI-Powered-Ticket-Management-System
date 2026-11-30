@@ -6,7 +6,7 @@ export default function RequireAuth() {
   const { data: session, isPending } = authClient.useSession()
 
   if (isPending) {
-    return <p className="p-8 text-center text-gray-400">Loading…</p>
+    return <p className="p-8 text-center text-muted-foreground">Loading…</p>
   }
   if (!session) return <Navigate to="/login" replace />
   return <Outlet />

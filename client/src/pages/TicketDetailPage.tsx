@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertCircleIcon, ArrowLeftIcon, SparklesIcon } from 'lucide-react'
+import { AlertCircleIcon, ArrowLeftIcon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { Link, useLocation, useParams } from 'react-router'
@@ -17,9 +17,9 @@ import {
 import TicketAssigneeSelect from '@/components/TicketAssigneeSelect'
 import TicketFieldSelect, { type SelectOption } from '@/components/TicketFieldSelect'
 import TicketReplies from '@/components/TicketReplies'
+import TicketStatusBadge, { AiResolvedBadge } from '@/components/TicketStatusBadge'
 import TicketSummary from '@/components/TicketSummary'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -131,17 +131,10 @@ export default function TicketDetailPage() {
         <>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold break-words">
-              <span className="text-muted-foreground">#{ticket.id}</span> {ticket.subject}
+              <span className="font-medium text-muted-foreground tabular-nums">#{ticket.id}</span> {ticket.subject}
             </h1>
-            <Badge variant={ticket.status === 'OPEN' ? 'default' : 'secondary'}>
-              {ticketStatusLabels[ticket.status]}
-            </Badge>
-            {ticket.resolvedByAi && (
-              <Badge variant="outline">
-                <SparklesIcon data-icon="inline-start" />
-                Resolved by AI
-              </Badge>
-            )}
+            <TicketStatusBadge status={ticket.status} />
+            {ticket.resolvedByAi && <AiResolvedBadge label="Resolved by AI" />}
           </div>
 
           {/* Two columns on large screens: the email on the left, the editable
@@ -171,7 +164,7 @@ export default function TicketDetailPage() {
                 </CardHeader>
                 <CardContent>
                   {/* Plain text from the email; React escapes it. */}
-                  <p className="text-sm break-words whitespace-pre-wrap">{ticket.body}</p>
+                  <p className="max-w-[75ch] text-[15px] leading-relaxed break-words whitespace-pre-wrap">{ticket.body}</p>
                 </CardContent>
               </Card>
 

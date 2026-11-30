@@ -32,6 +32,19 @@ export const isAgentTicketStatus = (value: unknown): value is AgentTicketStatus 
 export const isTicketCategory = (value: unknown): value is TicketCategory =>
   typeof value === 'string' && Object.hasOwn(ticketCategoryLabels, value)
 
+// The list's `assignee` filter: the signed-in user's tickets, or unassigned ones.
+export const assigneeFilterLabels = {
+  me: 'Assigned to me',
+  none: 'Unassigned',
+} as const
+export type AssigneeFilter = keyof typeof assigneeFilterLabels
+export const isAssigneeFilter = (value: unknown): value is AssigneeFilter =>
+  typeof value === 'string' && Object.hasOwn(assigneeFilterLabels, value)
+
+// GET /api/tickets/counts: open tickets in each sidebar queue, counted like the
+// list with status=OPEN (and assignee=me / none). Keep in sync with the server.
+export type TicketCounts = { open: number; mine: number; unassigned: number }
+
 // Columns GET /api/tickets can sort by (server/src/routes/tickets.ts). Keep in sync.
 export const ticketSortKeys = [
   'id',

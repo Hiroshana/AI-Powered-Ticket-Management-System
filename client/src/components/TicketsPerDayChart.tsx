@@ -3,10 +3,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { type DayCount, formatDay } from '@/lib/dashboard'
 
-// One series, so one color: blue, checked for 3:1 contrast on the light and
-// dark chart surfaces.
+// One series, so one color: the cobalt primary (--chart-1), over 3:1 contrast
+// on the light and dark card surfaces.
 const chartConfig = {
-  count: { label: 'Tickets', theme: { light: '#257de0', dark: '#338ced' } },
+  count: { label: 'Tickets', color: 'var(--chart-1)' },
 } satisfies ChartConfig
 
 export default function TicketsPerDayChart({ days }: { days: DayCount[] }) {
@@ -40,24 +40,28 @@ export default function TicketsPerDayChart({ days }: { days: DayCount[] }) {
             <Bar dataKey="count" fill="var(--color-count)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ChartContainer>
-        {/* The same data for screen readers (the chart itself is hidden from them). */}
-        <table className="sr-only">
-          <caption>Tickets per day</caption>
-          <thead>
-            <tr>
-              <th scope="col">Day</th>
-              <th scope="col">Tickets</th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map((d) => (
-              <tr key={d.date}>
-                <td>{formatDay(d.date, 'long')}</td>
-                <td>{d.count}</td>
+        {/* The same data for screen readers (the chart itself is hidden from them).
+            sr-only goes on a wrapper: a <table> ignores the 1px height and would
+            grow to fit its rows, leaving blank space below the page. */}
+        <div className="sr-only">
+          <table>
+            <caption>Tickets per day</caption>
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col">Tickets</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d.date}>
+                  <td>{formatDay(d.date, 'long')}</td>
+                  <td>{d.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </CardContent>
     </Card>
   )

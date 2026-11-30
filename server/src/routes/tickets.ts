@@ -66,6 +66,20 @@ function searchWhere(q: string | undefined): Prisma.TicketWhereInput {
   };
 }
 
+// The list's base filter, shared with GET /counts so the sidebar's counts match
+// what the list shows. Tickets still in the AI's hands (NEW / PROCESSING) only
+// show up when asked for by status; AI-resolved ones only with ai=show.
+function listWhere(
+  { status, ai, assignee }: { status?: TicketStatus; ai?: "show"; assignee?: "me" | "none" },
+  userId: string,
+): Prisma.TicketWhereInput {
+  return {
+    status: status ?? { notIn: [TicketStatus.NEW, TicketStatus.PROCESSING] },
+    ...(ai === "show" ? {} : { resolvedByAi: false }),
+    ...(assignee === "me" ? { assigneeId: userId } : assignee === "none" ? { assigneeId: null } : {}),
+  };
+}
+
 const listQuerySchema = z.object({
   q: z
     .string("Search must be text")
@@ -78,6 +92,8 @@ const listQuerySchema = z.object({
     .optional(),
   // AI-resolved tickets are left out unless ai=show.
   ai: z.enum(["show"], "ai must be show").optional(),
+  // me: assigned to the signed-in user; none: unassigned.
+  assignee: z.enum(["me", "none"], "Assignee must be me or none").optional(),
   page: z.coerce.number("Page must be a positive integer").int("Page must be a positive integer").min(1, "Page must be a positive integer").default(1),
   pageSize: z.coerce
     .number("Page size must be between 1 and 100")
@@ -94,12 +110,9 @@ ticketsRouter.get("/", async (req, res) => {
   if (!parsed.success) {
     throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid request");
   }
-  const { q, status, category, ai, page, pageSize, sort, order } = parsed.data;
+  const { q, status, category, ai, assignee, page, pageSize, sort, order } = parsed.data;
   const where: Prisma.TicketWhereInput = {
-    // Tickets still in the AI's hands (NEW / PROCESSING) only show up when
-    // asked for by status; AI-resolved ones only with ai=show.
-    status: status ?? { notIn: [TicketStatus.NEW, TicketStatus.PROCESSING] },
-    ...(ai === "show" ? {} : { resolvedByAi: false }),
+    ...listWhere({ status, ai, assignee }, req.user!.id),
     category,
     ...searchWhere(q),
   };
@@ -151,6 +164,19 @@ ticketsRouter.get("/assignees", async (_req, res) => {
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   res.json({ users });
+});
+
+// Open tickets in each sidebar queue, counted with the same filters as
+// GET /?status=OPEN (plus assignee=me / none). Declared before "/:id".
+// Keep in sync with TicketCounts in client/src/lib/tickets.ts.
+ticketsRouter.get("/counts", async (req, res) => {
+  const userId = req.user!.id;
+  const [open, mine, unassigned] = await prisma.$transaction([
+    prisma.ticket.count({ where: listWhere({ status: TicketStatus.OPEN }, userId) }),
+    prisma.ticket.count({ where: listWhere({ status: TicketStatus.OPEN, assignee: "me" }, userId) }),
+    prisma.ticket.count({ where: listWhere({ status: TicketStatus.OPEN, assignee: "none" }, userId) }),
+  ]);
+  res.json({ open, mine, unassigned });
 });
 
 ticketsRouter.get("/:id", async (req, res) => {

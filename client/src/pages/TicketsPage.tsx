@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
-import { AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, SearchIcon, SparklesIcon } from 'lucide-react'
+import { AlertCircleIcon, ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, SearchIcon } from 'lucide-react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   createColumnHelper,
@@ -13,9 +13,11 @@ import {
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { api } from '@/lib/api'
 import {
+  assigneeFilterLabels,
   DEFAULT_ORDER,
   DEFAULT_PAGE_SIZE,
   DEFAULT_SORT,
+  isAssigneeFilter,
   isPageSize,
   isSortOrder,
   isTicketCategory,
@@ -29,7 +31,7 @@ import {
   type TicketListResponse,
 } from '@/lib/tickets'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import TicketStatusBadge, { AiResolvedBadge } from '@/components/TicketStatusBadge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -46,9 +48,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-// Roomier rows than the users table: taller header and more vertical cell padding.
+// Compact rows so a full page of tickets fits without much scrolling, with
+// wider side padding than the users table.
 const tableSpacing =
-  '[&_td]:px-4 [&_th]:px-4 [&_th]:h-12 [&_td]:py-4 [&_tr>*:first-child]:pl-6 [&_tr>*:last-child]:pr-6'
+  '[&_td]:px-4 [&_th]:px-4 [&_th]:h-10 [&_td]:py-2 [&_tr>*:first-child]:pl-6 [&_tr>*:last-child]:pr-6'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -66,7 +69,7 @@ function SubjectLink({ id, subject }: { id: number; subject: string }) {
     <Link
       to={`/tickets/${id}`}
       state={state}
-      className="block max-w-[40ch] truncate font-medium hover:underline"
+      className="block max-w-[40ch] truncate font-semibold hover:text-primary hover:underline"
       title={subject}
     >
       {subject}
@@ -79,7 +82,7 @@ const columns = columnHelper.columns([
   columnHelper.accessor('id', {
     header: '#',
     sortDescFirst: true,
-    cell: (info) => <span className="text-muted-foreground">{info.getValue()}</span>,
+    cell: (info) => <span className="text-muted-foreground tabular-nums">{info.getValue()}</span>,
   }),
   columnHelper.accessor('subject', {
     header: 'Subject',
@@ -101,16 +104,9 @@ const columns = columnHelper.columns([
     header: 'Status',
     cell: (info) => (
       <div className="flex flex-wrap items-center gap-1">
-        <Badge variant={info.getValue() === 'OPEN' ? 'default' : 'secondary'}>
-          {ticketStatusLabels[info.getValue()]}
-        </Badge>
+        <TicketStatusBadge status={info.getValue()} />
         {/* Only listed with "Show AI-resolved". */}
-        {info.row.original.resolvedByAi && (
-          <Badge variant="outline" title="Resolved by AI">
-            <SparklesIcon data-icon="inline-start" />
-            AI
-          </Badge>
-        )}
+        {info.row.original.resolvedByAi && <AiResolvedBadge title="Resolved by AI" />}
       </div>
     ),
   }),
@@ -155,6 +151,7 @@ function useTicketFilters() {
   const rawCategory = searchParams.get('category')
   // AI-resolved tickets are hidden unless ai=show.
   const showAiResolved = searchParams.get('ai') === 'show'
+  const rawAssignee = searchParams.get('assignee')
   const rawSort = searchParams.get('sort')
   const rawOrder = searchParams.get('order')
   const rawPage = Number(searchParams.get('page'))
@@ -162,6 +159,7 @@ function useTicketFilters() {
 
   const status = isTicketStatus(rawStatus) ? rawStatus : undefined
   const category = isTicketCategory(rawCategory) ? rawCategory : undefined
+  const assignee = isAssigneeFilter(rawAssignee) ? rawAssignee : undefined
   const sort = isTicketSortKey(rawSort) ? rawSort : DEFAULT_SORT
   const order = isSortOrder(rawOrder) ? rawOrder : DEFAULT_ORDER
   const page = Number.isInteger(rawPage) && rawPage > 1 ? rawPage : 1
@@ -183,7 +181,7 @@ function useTicketFilters() {
     })
   }
 
-  return { q, status, category, showAiResolved, sort, order, page, pageSize, update }
+  return { q, status, category, assignee, showAiResolved, sort, order, page, pageSize, update }
 }
 
 function TicketsTableSkeleton() {
@@ -256,7 +254,7 @@ function TicketSearch({ value, onSearch }: { value: string; onSearch: (text: str
   }, [text, value])
 
   return (
-    <div className="space-y-1.5">
+    <div className="w-full space-y-1.5 sm:w-auto">
       <Label htmlFor="ticket-search">Search</Label>
       <div className="relative">
         <SearchIcon
@@ -266,7 +264,7 @@ function TicketSearch({ value, onSearch }: { value: string; onSearch: (text: str
         <Input
           id="ticket-search"
           type="search"
-          className="w-72 pl-8"
+          className="w-full pl-8 sm:w-72"
           placeholder="Subject, sender or ticket #"
           maxLength={200}
           value={text}
@@ -282,16 +280,17 @@ function TicketSearch({ value, onSearch }: { value: string; onSearch: (text: str
 }
 
 export default function TicketsPage() {
-  const { q, status, category, showAiResolved, sort, order, page, pageSize, update } = useTicketFilters()
-  const filtered = q !== undefined || status !== undefined || category !== undefined || showAiResolved
+  const { q, status, category, assignee, showAiResolved, sort, order, page, pageSize, update } = useTicketFilters()
+  const filtered =
+    q !== undefined || status !== undefined || category !== undefined || assignee !== undefined || showAiResolved
   const ai = showAiResolved ? 'show' : undefined
 
   const { data, isError, refetch, isFetching, isPlaceholderData } = useQuery({
-    queryKey: ['tickets', { q, status, category, ai, sort, order, page, pageSize }],
+    queryKey: ['tickets', { q, status, category, assignee, ai, sort, order, page, pageSize }],
     queryFn: async ({ signal }) =>
       (
         await api.get<TicketListResponse>('/tickets', {
-          params: { q, status, category, ai, sort, order, page, pageSize },
+          params: { q, status, category, assignee, ai, sort, order, page, pageSize },
           signal,
         })
       ).data,
@@ -330,9 +329,14 @@ export default function TicketsPage() {
 
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-bold">Tickets</h1>
+      <div className="space-y-1">
+        <h1 className="text-2xl font-bold">Tickets</h1>
+        <p className="text-sm text-muted-foreground">
+          Student emails handled by your team. Turn on “Show AI-resolved” to include the ones the AI answered.
+        </p>
+      </div>
 
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-end gap-4 rounded-lg border bg-card p-4">
         <TicketSearch value={q ?? ''} onSearch={(text) => update({ q: text, page: undefined })} />
         <div className="space-y-1.5">
           <Label htmlFor="ticket-status">Status</Label>
@@ -358,6 +362,21 @@ export default function TicketsPage() {
           >
             <NativeSelectOption value="">All categories</NativeSelectOption>
             {Object.entries(ticketCategoryLabels).map(([value, label]) => (
+              <NativeSelectOption key={value} value={value}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="ticket-assignee">Assignee</Label>
+          <NativeSelect
+            id="ticket-assignee"
+            value={assignee ?? ''}
+            onChange={(e) => update({ assignee: e.target.value, page: undefined })}
+          >
+            <NativeSelectOption value="">Anyone</NativeSelectOption>
+            {Object.entries(assigneeFilterLabels).map(([value, label]) => (
               <NativeSelectOption key={value} value={value}>
                 {label}
               </NativeSelectOption>
@@ -445,7 +464,7 @@ export default function TicketsPage() {
               </TableHeader>
               <TableBody>
                 {table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id}>
+                  <TableRow key={row.id} className="hover:bg-muted/50">
                     {row.getAllCells().map((cell) => (
                       <TableCell key={cell.id}>
                         <table.FlexRender cell={cell} />

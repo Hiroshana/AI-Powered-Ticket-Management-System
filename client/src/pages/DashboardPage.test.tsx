@@ -31,10 +31,12 @@ const stats: DashboardStats = {
     { date: '2026-11-28', count: 3 },
     { date: '2026-11-29', count: 5 },
   ],
+  ticketBreakdown: { withAi: 8, waitingForAgent: 56, resolvedByAi: 400, resolvedByAgents: 770 },
 }
 
-// The value shown in the card with this label.
-const valueOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent
+// The value shown in the card with this label. The metric cards come first, so
+// a label the breakdown legend shares ("Resolved by AI") resolves to its card.
+const valueOf = (label: string) => screen.getAllByText(label)[0]?.nextElementSibling?.textContent
 
 test('shows the five metrics', async () => {
   getSpy.mockResolvedValue({ data: stats } as AxiosResponse)
@@ -49,14 +51,47 @@ test('shows the five metrics', async () => {
   expect(valueOf('Avg. resolution time')).toBe('2d 4h')
 })
 
+test('shows where every ticket stands as a bar with a legend', async () => {
+  getSpy.mockResolvedValue({ data: stats } as AxiosResponse)
+  renderPage()
+
+  const bar = await screen.findByRole('img', {
+    name: '400 resolved by AI, 770 resolved by agents, 56 waiting for an agent, 8 still with the AI',
+  })
+  expect(bar.children).toHaveLength(4)
+  expect(screen.getByText('1,234 tickets')).toBeInTheDocument()
+  const legend = (label: string) => screen.getAllByText(label).at(-1)?.nextElementSibling?.textContent
+  expect(legend('Resolved by AI')).toBe('400')
+  expect(legend('Resolved by agents')).toBe('770')
+  expect(legend('Waiting for an agent')).toBe('56')
+  expect(legend('Still with the AI')).toBe('8')
+})
+
+test('the breakdown leaves out empty groups', async () => {
+  getSpy.mockResolvedValue({
+    data: { ...stats, ticketBreakdown: { withAi: 0, waitingForAgent: 2, resolvedByAi: 0, resolvedByAgents: 1 } },
+  } as AxiosResponse)
+  renderPage()
+  expect((await screen.findByRole('img', { name: /waiting for an agent/ })).children).toHaveLength(2)
+})
+
 test('shows a dash when no ticket has been resolved yet', async () => {
   getSpy.mockResolvedValue({
-    data: { ...stats, totalTickets: 0, openTickets: 0, aiResolvedTickets: 0, aiResolvedPercent: 0, averageResolutionSeconds: null },
+    data: {
+      ...stats,
+      totalTickets: 0,
+      openTickets: 0,
+      aiResolvedTickets: 0,
+      aiResolvedPercent: 0,
+      averageResolutionSeconds: null,
+      ticketBreakdown: { withAi: 0, waitingForAgent: 0, resolvedByAi: 0, resolvedByAgents: 0 },
+    },
   } as AxiosResponse)
   renderPage()
 
   expect(await screen.findByText('0%')).toBeInTheDocument()
   expect(valueOf('Avg. resolution time')).toBe('—')
+  expect(screen.getByText('No tickets yet. New emails will show up here.')).toBeInTheDocument()
 })
 
 test('shows a loading state, then an error when the request fails', async () => {
